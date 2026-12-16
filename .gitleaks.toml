@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documentation files"
+paths = [
+    '''CHANGELOG\.md''',
+    '''README\.md''',
+]

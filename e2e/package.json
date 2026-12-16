@@ -1,0 +1,13 @@
+{
+  "name": "xarac-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cypress E2E browser tests and automated MP4 video recordings for XarAC",
+  "scripts": {
+    "test:e2e": "./run_cypress.sh",
+    "cypress:run": "cypress run --config video=true"
+  },
+  "devDependencies": {
+    "cypress": "^15.17.0"
+  }
+}

@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XarAC v1.0 — Linux Amateur Radio Digital Console</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css?v=20261213a" />
+</head>
+<body data-ui-mode="Advanced">
+  <!-- Centralized Accessible Screen Reader Live Announcer -->
+  <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Top Station & Navigation Bar -->
+  <header class="topbar">
+    <div class="brand-group">
+      <span class="brand-badge" title="XarAC v1.0 — Linux-native Amateur Radio Web Console">XarAC v1.0</span>
+      <span id="hdr-callsign" class="station-pill" onclick="openModal('modal-settings')" title="Your station callsign — click to open Station Settings">Call: N0CALL</span>
+      <span id="hdr-locator" class="station-pill" onclick="openModal('modal-settings')" title="Your 6-character Maidenhead Grid Locator — click to edit">Grid: FN31pr</span>
+      <div class="mode-switch" role="group" aria-label="Console View Mode">
+        <button type="button" class="btn-xs active" data-uimode="Advanced" onclick="setUiMode('Advanced')" title="Advanced View: Full operator cockpit with all modals, Slot Sniffer, 2-stage queue, and telemetry">Advanced</button>
+        <button type="button" class="btn-xs" data-uimode="Simple" onclick="setUiMode('Simple')" title="Simple View: Clean, distraction-free daily QSO cockpit hiding advanced peeking &amp; scanner clutter">Simple</button>
+        <button type="button" class="btn-xs" data-uimode="EmComm" onclick="setUiMode('EmComm')" title="EmComm View: Tactical ARES/Emergency Net layout — flags beacons &lt;EmComm&gt;, promotes &lt;EC&gt; Roll-Call, and auto-responds to check-ins">EmComm</button>
+      </div>
+      <button type="button" id="btn-away" class="btn-xs" aria-pressed="false" onclick="toggleAway()" title="Away / Unattended Mode (&lt;AWAY&gt;) — auto-enables after 2 minutes of inactivity; click anywhere in the UI to wake">Away: OFF</button>
+      <button type="button" id="btn-sound-toggle" class="btn-xs" aria-pressed="true" onclick="toggleSoundAlerts()" title="Toggle Web Audio chimes for incoming connections, P2P chats, and VMails">🔊 Sound: ON</button>
+      <button type="button" id="btn-notify-toggle" class="btn-xs" aria-pressed="false" onclick="toggleDesktopNotifications()" title="Toggle native browser desktop notifications when XarAC is in a background tab">🔔 Notify: OFF</button>
+      <button type="button" id="btn-ptt-disable" class="btn-xs" onclick="togglePttDisable()" title="Receive-Only Safety Lock — blocks all outbound connects, beacons, and CQs while listening">PTT Disabled: OFF</button>
+      <button type="button" id="btn-autolog" class="btn-xs" onclick="toggleAutoLog()" title="Toggle automatic Wavelog QSO logging on disconnect (OFF by default; even when ON, skips Pings, Away, VMail-only, and BBS-only sessions)">Auto-Log: OFF</button>
+    </div>
+    <nav class="modal-nav" aria-label="Console Tools">
+      <button type="button" id="btn-nav-datastream" class="btn-nav" onclick="openModal('modal-datastream')" title="Inspect full raw RF link, QSY, handshake &amp; modem DataStream log (TTL-retained)">DataStream</button>
+      <button type="button" id="btn-nav-vmail" class="btn-nav" onclick="openModal('modal-vmail')" title="VMail store-and-forward mailbox, Radiogram templates &amp; relay parking">VMail <span id="vmail-unread-badge" class="nav-unread-badge hidden" aria-hidden="true"></span></button>
+      <button type="button" class="btn-nav" onclick="openModal('modal-alerts')" title="Alert Center — watched @tags and callsigns that trigger notifications">Alerts</button>
+      <button type="button" class="btn-nav" onclick="openModal('modal-history')" title="5-tab Callsign History Dossier (Contact record, QSOs, Beacons/CQs, Broadcasts, Chat)">History</button>
+      <button type="button" class="btn-nav hide-in-simple hide-in-emcomm" onclick="openModal('modal-path')" title="Live RF Path Finder (^TARGET / &lt;PFR&gt;) &amp; 24-Hour UTC Propagation Path Analyzer heatmap">Path Analyzer</button>
+      <button type="button" class="btn-nav" onclick="openModal('modal-map')" title="Interactive Leaflet Map with CARTO basemaps, Maidenhead grids, solar greyline, heard stations, QSOs &amp; PSKReporter spots">Map</button>
+      <button type="button" class="btn-nav hide-in-emcomm" onclick="openModal('modal-stats')" title="Station Statistics &amp; per-band QSO breakdown">Stats</button>
+      <button type="button" class="btn-nav hide-in-simple" onclick="openModal('modal-scheduler')" title="Auto-Band Allowed Bands, live Grid Buster PSKReporter band scores, UTC schedule &amp; multi-band scanner">Auto-Band / Scan</button>
+      <button type="button" class="btn-nav hide-in-simple" onclick="openModal('modal-ale')" title="Automatic Link Establishment (ALE) — hunt a callsign across historically heard bands">ALE</button>
+      <button type="button" class="btn-nav hide-in-simple hide-in-emcomm" onclick="openModal('modal-canned')" title="Configure F1–F5 canned message macros and emoji reactions">Canned/Gestures</button>
+      <button type="button" class="btn-nav btn-help" onclick="openModal('modal-help')" title="Open XarAC Operator Help, Quick Start, QSY guide, keyboard shortcuts &amp; troubleshooting">? Help</button>
+      <button type="button" class="btn-nav btn-accent" onclick="openModal('modal-settings')" title="Station, rigctld Radio Control, xara Modem, Slots, BBS, Postfix Email GW, AI Gateway &amp; Grid Buster Settings">⚙ Settings</button>
+    </nav>
+  </header>
+
+  <!-- EmComm Active Banner (Visible only in EmComm UI Mode) -->
+  <div id="emcomm-mode-banner" class="emcomm-banner emcomm-only" role="status">
+    <span><strong>EMCOMM TACTICAL MODE ACTIVE</strong> — Outbound beacons &amp; CQs advertise <code>&lt;EmComm&gt;</code> and incoming <code>&lt;EC&gt;</code> roll-call check-ins trigger automatic beacon replies.</span>
+    <div class="btn-row" style="flex:0 0 auto;">
+      <button class="btn-xs btn-warn" onclick="sendEmcommCheckin()" title="Broadcast &lt;EC&gt; EmComm Roll-Call Check-In on KISS (:8100)">Roll-Call (&lt;EC&gt;)</button>
+      <button class="btn-xs btn-accent" onclick="openModal('modal-vmail')" title="Open VMail Radiogram &amp; ICS-213 EmComm templates">Radiogram / VMail</button>
+    </div>
+  </div>
+
+  <!-- VFO, Band, Slot, Auto-Band, Radio Conditioning & Modem Telemetry Bar -->
+  <section class="vfobar">
+    <div class="vfo-row">
+      <div class="vfo-readout" id="vfo-freq" onclick="promptManualFrequency()" title="Current transceiver VFO frequency — click to enter a manual frequency in MHz or Hz">14.105000 MHz</div>
+      <select id="band-select" onchange="changeBand(this.value)" title="Select amateur band Calling Frequency (resets Auto-Band cooldown)">
+        <option value="160m">160m (1.847 MHz)</option>
+        <option value="80m">80m (3.595 MHz)</option>
+        <option value="60m">60m (5.354 MHz)</option>
+        <option value="40m">40m (7.105 MHz)</option>
+        <option value="30m">30m (10.133 MHz)</option>
+        <option value="20m" selected>20m (14.105 MHz)</option>
+        <option value="17m">17m (18.107 MHz)</option>
+        <option value="15m">15m (21.105 MHz)</option>
+        <option value="12m">12m (24.927 MHz)</option>
+        <option value="10m">10m (28.105 MHz)</option>
+        <option value="6m">6m (50.305 MHz)</option>
+        <option value="2m">2m (145.575 MHz)</option>
+      </select>
+
+      <label id="autoband-pill" class="autoband-pill" for="chk-autoband" title="Automatically switch among your Allowed Bands using Grid Buster PSKReporter corridor propagation scores (with UTC schedule fallback). Never changes bands while connected, transmitting, or busy.">
+        <input id="chk-autoband" type="checkbox" onchange="toggleAutoBand(this.checked)" />
+        <span>Auto Band</span>
+      </label>
+      <button type="button" class="toggletip-btn" interestfor="tip-autoband" popovertarget="tip-autoband" popovertargetaction="show" aria-label="About Auto Band">?</button>
+      <div id="tip-autoband" popover="hint" class="xarac-hint">
+        <strong>Auto Band (PSKReporter)</strong><br />
+        Pulls live PSKReporter corridor spots from Grid Buster and scores bands with anti-camping &amp; 1.2&times; hysteresis. Strictly restricted to your <strong>Allowed Bands</strong> whitelist in <em>Auto-Band / Scan</em> so your amp/antenna switch is always respected.
+      </div>
+
+      <select id="slot-select" onchange="changeSlot(parseInt(this.value, 10))" title="Jump to a 750 Hz HF working frequency slot relative to the band Calling Frequency (Slot 0 = CF)">
+        <option value="-5">Slot -5</option>
+        <option value="-4">Slot -4</option>
+        <option value="-3">Slot -3</option>
+        <option value="-2">Slot -2</option>
+        <option value="-1">Slot -1</option>
+        <option value="0" selected>CF (Slot 0)</option>
+        <option value="1">Slot +1</option>
+        <option value="2">Slot +2</option>
+        <option value="3">Slot +3</option>
+        <option value="4">Slot +4</option>
+        <option value="5">Slot +5</option>
+        <option value="6">Slot +6</option>
+        <option value="7">Slot +7</option>
+        <option value="8">Slot +8</option>
+        <option value="9">Slot +9</option>
+        <option value="10">Slot +10</option>
+      </select>
+      <button type="button" class="toggletip-btn hide-in-simple" interestfor="tip-slots" popovertarget="tip-slots" popovertargetaction="show" aria-label="About Calling Frequency and Slots">?</button>
+      <div id="tip-slots" popover="hint" class="xarac-hint">
+        <strong>Calling Frequency (CF) vs. Slots</strong><br />
+        Slot 0 (CF, 500 Hz) is strictly for Beacons, CQs, Pings, and initial connects. Use <strong>QSY +</strong> or <strong>QSY -</strong> right after connecting to move 750 Hz away onto a clear working slot before chatting or transferring files.
+      </div>
+
+      <span id="vfo-mode-badge" class="badge badge-info hide-in-simple" title="Active transceiver mode and IF filter passband width">PKTUSB 3000Hz</span>
+      <span id="vfo-cf-badge" class="badge badge-warn" title="Indicates whether you are currently on the band Calling Frequency (Slot 0) or a working QSY slot">ON CALLING FREQ (CF)</span>
+      <span id="vfo-slot-badge" class="badge" title="Current 750 Hz slot offset from the band Calling Frequency">Slot: 0</span>
+      <button class="btn-sm btn-accent" onclick="initRadio()" title="Run 7-step rigctld digital conditioning (PTT off, VFOA, Split off, PKTUSB 3000Hz, SQL 0, NB/NR off)">Init Radio</button>
+      <button class="btn-sm" onclick="returnToCf()" title="Tune immediately back to the current band's Calling Frequency (Slot 0, 500 Hz)">Return CF</button>
+      <button class="btn-sm hide-in-simple" onmousedown="startSniff()" onmouseup="stopSniff()" onmouseleave="stopSniff()" title="Press and hold to briefly listen on the next working slot (+750 Hz) to verify it is clear before QSYing">Hold Slot Sniffer</button>
+      <button class="btn-sm" onclick="requestQsy('down')" title="Propose QSY 1 slot lower (-750 Hz) to your connected partner (&lt;Q:-75&gt;)">QSY -</button>
+      <button class="btn-sm" onclick="requestQsy('up')" title="Propose QSY 1 slot higher (+750 Hz) to your connected partner (&lt;Q:75&gt;)">QSY +</button>
+    </div>
+    <div class="telemetry-row">
+      <span id="led-ptt" class="led" title="Real-time transmitter PTT status mirrored from xara modem">PTT: RX</span>
+      <span id="led-busy" class="led" title="VARA channel Carrier Detect (DCD / BUSY) indicator">BUSY: NO</span>
+      <span id="led-link" class="led led-ok" title="Current VARA P2P ARQ session state and connected callsign">STATE: DISCONNECTED</span>
+      <span id="snr-my" class="telemetry-pill" title="Signal-to-Noise Ratio reported back to you by your connected partner">My SNR: +00 dB</span>
+      <span id="snr-his" class="telemetry-pill" title="Signal-to-Noise Ratio of the remote station measured locally by xara">His SNR: +00 dB</span>
+      <span id="modem-bitrate" class="telemetry-pill hide-in-simple" title="Current VARA adaptive speed level and effective throughput in bits per second">Speed: L1 (180 bps)</span>
+      <span id="autoband-status-pill" class="telemetry-pill hide-in-simple" onclick="openModal('modal-scheduler')" style="cursor:pointer;" title="Auto-Band status and allowed bands — click to configure Allowed Bands &amp; inspect live PSKReporter scores">Auto-Band: OFF</span>
+      <button type="button" id="interlock-status-pill" class="telemetry-pill interlock-pill interlock-off" title="Grid Buster multi-radio TX interlock status — click to configure in Settings">Interlock: OFF</button>
+      <span id="xara-status-pill" class="telemetry-pill" title="Connection state of xara TCP Control (:8300), Data (:8301), and KISS (:8100) sockets">xara: OFFLINE</span>
+      <span id="rig-status-pill" class="telemetry-pill" title="Connection state of Hamlib rigctld CAT interface and S-meter readout">rigctld: READY</span>
+      <button class="btn-xs" onclick="reconnectBackends()" title="Reconnect xara TCP sockets and rigctld CAT connection">↻ Reconnect</button>
+    </div>
+    <div id="countdown-banner" class="countdown-banner hidden" role="status" aria-live="polite"></div>
+    <div id="qsy-invite-banner" class="countdown-banner hidden" role="status" aria-live="polite"></div>
+    <div id="interlock-warning-banner" class="countdown-banner interlock-warning-banner hidden" role="alert"></div>
+  </section>
+
+  <!-- Main 3-Column Operator Workspace -->
+  <main class="workspace">
+    <!-- Left Sidebar: Session & Link Controls -->
+    <aside class="sidebar-left">
+      <div class="panel">
+        <h3>SESSION &amp; LINK CONTROL</h3>
+        <label for="input-target-call">Target Callsign</label>
+        <input id="input-target-call" type="text" placeholder="W1AW" title="Enter the remote station callsign you want to connect to or ping" />
+        <label class="hide-in-simple" for="input-via-call">Via Digipeater</label>
+        <input id="input-via-call" class="hide-in-simple" type="text" placeholder="Optional" title="Optional VARA digipeater callsign for relayed P2P connections" />
+        <div class="btn-row">
+          <button id="btn-connect" class="btn-primary" onclick="connectStation(false)" title="Initiate a connected VARA P2P QSO session with the target callsign">CONNECT</button>
+          <button class="btn-danger" onclick="disconnectStation()" title="Send &lt;END&gt; and gracefully disconnect the active VARA link">DISC</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn-warn hide-in-simple" onclick="abortStation()" title="Immediately abort the VARA link without waiting for clean ARQ teardown">ABORT</button>
+          <button class="btn-secondary" onclick="connectStation(true)" title="Send a quick VARA Ping (&lt;CALL&gt;-T) to exchange SNR reports and auto-disconnect">PING (-T)</button>
+        </div>
+        <label for="select-bw">Session Bandwidth</label>
+        <select id="select-bw" title="Target VARA link bandwidth (Calling Frequency always enforces 500 Hz initially)">
+          <option value="500">500 Hz (CF / Narrow)</option>
+          <option value="2300" selected>2300 Hz (Standard HF)</option>
+          <option value="2750">2750 Hz (Tactical)</option>
+        </select>
+      </div>
+
+      <div class="panel">
+        <h3>QSO TOOLS (CONNECTED)</h3>
+        <div class="tool-grid">
+          <button class="btn-sm" onclick="openModal('modal-files')" title="Send or receive binary files over a working QSY slot (&lt;SF:&gt; / &lt;SFB&gt;)">Send File</button>
+          <button class="btn-sm" onclick="openModal('modal-shrinker')" title="Resize &amp; compress an image and estimate HF VARA TX duration before sending">Image Shrinker</button>
+          <button class="btn-sm hide-in-simple" onclick="openModal('modal-bbs')" title="Upload/manage local BBS files and browse/download files from a connected partner's BBS">BBS Files</button>
+          <button class="btn-sm hide-in-simple" onclick="openModal('modal-inquire')" title="Send remote P2P inquiries (&lt;SR&gt;, &lt;INFO&gt;, &lt;LOCR&gt;, Last Heard &lt;LHR&gt;, EmComm &lt;LCR&gt;)">Inquire / Peek</button>
+          <button class="btn-sm hide-in-simple hide-in-emcomm" onclick="openModal('modal-games')" title="Play Tic-Tac-Toe or Connect-4 over HF on a working QSY slot">HamPlay Game</button>
+          <button class="btn-sm hide-in-emcomm" onclick="openModal('modal-qsl')" title="Generate a custom SVG QSL confirmation card">QSL Card</button>
+          <button class="btn-sm hide-in-simple" onclick="clearWatermark()" title="Send Clear Watermark (&lt;CWM&gt;) separator to both chat screens">Clear WM</button>
+          <button class="btn-sm btn-accent" onclick="openModal('modal-logqso')" title="Log QSO locally + push to Wavelog via Grid Buster, or download local ADIF (.adi)">Log QSO</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Console: Dedicated Station P2P Chat, Conversations, Dual Queue & Composer -->
+    <section class="center-console" aria-label="Station P2P Chat Workspace">
+      <!-- Live Connected QSO Alert Banner -->
+      <div id="live-qso-banner" class="live-qso-banner hidden" role="status"></div>
+      <!-- Live Multi-Band ALE Hunt Banner -->
+      <div id="ale-banner" class="ale-banner hidden" role="status" aria-live="polite"></div>
+      <!-- Live Hands-Off VMail Auto-Deliver / Auto-Pickup Banner -->
+      <div id="vmail-auto-banner" class="vmail-auto-banner hidden" role="status" aria-live="polite"></div>
+
+      <div class="partner-strip">
+        <div class="partner-strip-meta">
+          <strong>Partner:</strong> <span id="p-call">---</span> |
+          <strong>Name:</strong> <span id="p-name">---</span> |
+          <strong>QTH:</strong> <span id="p-qth">---</span> |
+          <strong>Grid:</strong> <span id="p-loc">---</span>
+          <span id="p-dist" class="muted"></span>
+        </div>
+        <div class="partner-strip-actions">
+          <span id="p-typing" class="typing-indicator hidden">Partner is typing...</span>
+          <button type="button" id="btn-chat-mark-all-read" class="btn-xs btn-warn hidden" onclick="markAllStationChatsRead()" title="Mark all missed P2P chat messages as read">Mark All Read</button>
+          <button type="button" id="btn-chat-delete-thread" class="btn-xs btn-danger hidden" onclick="promptDeleteSelectedThread()" title="Delete the selected conversation thread from Conversations (preserves logged QSOs, Contacts &amp; VMails)">Delete Thread</button>
+          <button type="button" id="btn-chat-classic" class="btn-xs hide-in-simple" aria-pressed="false" onclick="toggleChatClassicView()" title="Toggle between modern P2P Chat bubbles and Classic monospace terminal transcript">Classic View</button>
+        </div>
+      </div>
+
+      <!-- Dedicated Station P2P Chat & Communications Workspace -->
+      <div class="chat-workspace">
+        <aside class="chat-threads-pane" aria-label="Station Conversations">
+          <div class="chat-threads-hdr">
+            <span>CONVERSATIONS <span id="chat-unread-badge" class="nav-unread-badge hidden" aria-hidden="true"></span></span>
+            <button type="button" id="btn-thread-all" class="btn-xs" onclick="selectChatPartner('')" title="Show all station communications (P2P chats, VMails, files &amp; QSOs)">All</button>
+          </div>
+          <div id="chat-thread-list" class="chat-thread-list"></div>
+        </aside>
+
+        <div class="chat-feed-pane">
+          <div id="chat-messages-feed" class="chat-messages-feed" role="log" aria-label="Station P2P Chat Messages"></div>
+          <pre id="chat-messages-classic" class="datastream-classic hidden"></pre>
+          <button type="button" id="btn-chat-jump-bottom" class="chat-jump-bottom hidden" onclick="scrollChatToBottom(true)">↓ Jump to latest</button>
+        </div>
+      </div>
+
+      <!-- Two-Stage Outgoing Queue Bar (Currently sending + In queue with EDIT/CLR) -->
+      <div id="queue-panel" class="queue-panel is-idle">
+        <div class="queue-box">
+          <div class="queue-hdr">
+            <span title="Bytes currently buffered inside the xara VARA modem waiting for over-the-air ARQ delivery">CURRENTLY SENDING (VARA Buffer: <strong id="q-buf-bytes">0</strong> B)</span>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <button type="button" class="toggletip-btn hide-in-simple" interestfor="tip-queue" popovertarget="tip-queue" popovertargetaction="show" aria-label="About Two-Stage Outgoing Queue">?</button>
+              <div id="tip-queue" popover="hint" class="xarac-hint">
+                <strong>Two-Stage Outgoing Queue</strong><br />
+                <em>Currently Sending</em> is already in the VARA TX buffer — clicking <strong>CLR (MAB)</strong> flushes the modem and sends <code>&lt;MAB&gt;</code>. <em>In Queue</em> waits locally so you can click <strong>EDIT</strong> to pull text back into the composer before it transmits.
+              </div>
+              <button type="button" class="btn-xs btn-danger" onclick="clearSendingQueue()" title="Flush VARA TX buffer (CLEAN) and transmit &lt;MAB&gt; Message Aborted">CLR (MAB)</button>
+            </div>
+          </div>
+          <div id="q-currently-sending" class="queue-text">(Idle)</div>
+        </div>
+        <div class="queue-box queue-box-pending">
+          <div class="queue-hdr">
+            <span title="Messages queued locally waiting for Currently Sending to finish draining">IN QUEUE (Waiting)</span>
+            <div>
+              <button type="button" class="btn-xs btn-accent" onclick="popQueueForEdit()" title="Pull the next waiting message back into the composer box so you can edit it before TX">EDIT</button>
+              <button type="button" class="btn-xs btn-warn" onclick="clearPendingQueue()" title="Discard all waiting messages in the local pending queue">CLR</button>
+            </div>
+          </div>
+          <div id="q-in-queue" class="queue-text">(Empty)</div>
+        </div>
+      </div>
+
+      <!-- Composer Area (IME-safe Enter-to-send form) -->
+      <form id="chat-form" class="composer is-disconnected" onsubmit="handleChatSubmit(event)">
+        <div id="composer-status-bar" class="composer-status-bar">
+          <span id="composer-status-text" class="muted">Disconnected — select a station or click Connect to start live P2P chat</span>
+          <div id="composer-quick-actions" class="composer-quick-actions"></div>
+        </div>
+        <div class="composer-toolbar">
+          <select id="canned-quick-select" onchange="insertCanned(this.value)" title="Insert a configured F1–F5 canned message macro into the chat box" aria-label="Insert Canned Message">
+            <option value="">Insert Canned Message (F1-F5)...</option>
+          </select>
+          <button type="button" class="btn-xs btn-warn emcomm-only" onclick="insertEmcommSitrep()" title="Insert a concise ARES/EmComm SITREP template into the composer">Insert EmComm SITREP</button>
+          <span id="reply-badge" class="badge badge-info hidden"></span>
+        </div>
+        <div class="composer-input-row">
+          <label for="chat-input" class="visually-hidden">P2P Chat Message</label>
+          <textarea id="chat-input" rows="2" placeholder="Type P2P chat message (Enter to send, Shift+Enter for newline, or prefix AI: for AI Gateway)..." oninput="notifyTyping()" onkeydown="handleChatKeydown(event)" title="Type your P2P chat message; press Enter to send or Shift+Enter for a newline"></textarea>
+          <button type="submit" id="btn-chat-send" class="btn-primary btn-send" title="Queue &amp; transmit P2P chat message (Enter)">SEND</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Right Sidebar: Unconnected KISS, Heard Beacons/CQs & Broadcasts -->
+    <aside class="sidebar-right">
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:4px;">
+          <h3 style="border:none;padding:0;">UNCONNECTED / KISS (:8100)</h3>
+          <button type="button" class="toggletip-btn" interestfor="tip-kiss" popovertarget="tip-kiss" popovertargetaction="show" aria-label="About Unconnected KISS Frames">?</button>
+          <div id="tip-kiss" popover="hint" class="xarac-hint">
+            <strong>Unconnected KISS Frames (:8100)</strong><br />
+            Beacons, CQs, Broadcasts, Path Finder, and EmComm Check-Ins transmit as unconnected AX.25 UI frames on the Calling Frequency without establishing a P2P ARQ session first.
+          </div>
+        </div>
+        <button class="btn-warn emcomm-only" style="width:100%;font-weight:700;" onclick="sendEmcommCheckin()" title="Broadcast an &lt;EC&gt; EmComm Roll-Call Check-In requesting listening EmComm stations to beacon">CHECK-IN REQ. (&lt;EC&gt;)</button>
+        <div class="btn-row">
+          <button class="btn-primary" onclick="openModal('modal-cq')" title="Transmit a slot-encoded CQ on Calling Freq and automatically QSY to listen on your chosen slot">Call CQ (Slot)</button>
+          <button class="btn-secondary" onclick="sendBeaconNow()" title="Transmit a compact 20-byte station beacon with your grid &amp; active service flags">Send Beacon</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn-secondary" onclick="openModal('modal-broadcast')" title="Send an unconnected KISS text broadcast to ALL, QST, or a specific callsign">Broadcast</button>
+          <button class="btn-warn hide-in-simple hide-in-emcomm" onclick="sendEmcommCheckin()" title="Broadcast an &lt;EC&gt; EmComm Check-In request on KISS (:8100)">Check-In (&lt;EC&gt;)</button>
+        </div>
+      </div>
+
+      <div class="panel flex-grow">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:4px;">
+          <h3 style="border:none;padding:0;">HEARD BEACONS &amp; CQs</h3>
+          <label class="emcomm-only" style="display:flex;align-items:center;gap:4px;cursor:pointer;color:var(--warn);" title="Filter Heard Stations to show only EmComm-flagged stations">
+            <input id="chk-emcomm-filter" type="checkbox" onchange="toggleEmcommFilter(this.checked)" />
+            <span>EmComm Only</span>
+          </label>
+        </div>
+        <div id="heard-list" class="feed-list"></div>
+      </div>
+
+      <div class="panel flex-grow">
+        <h3>LIVE BROADCASTS</h3>
+        <div id="broadcast-list" class="feed-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Universal Modal Container -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" onclick="closeAllModals(event)">
+    <div id="modal-card" class="modal-card" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h2 id="modal-title">Tool Window</h2>
+        <button class="btn-xs btn-danger" onclick="closeAllModals()" title="Close window (Esc)">Close ✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Native Confirmation Dialog: Delete Conversation Thread -->
+  <dialog id="confirm-delete-thread-dialog" class="confirm-dialog" aria-labelledby="confirm-delete-thread-title" closedby="any">
+    <h1 id="confirm-delete-thread-title">Delete conversation?</h1>
+    <p id="confirm-delete-thread-desc" class="confirm-dialog-desc"></p>
+    <form method="dialog" class="confirm-dialog-actions">
+      <button type="submit" value="cancel" class="btn-sm" autofocus>Cancel</button>
+      <button type="submit" value="delete" class="btn-sm btn-danger">Delete Thread</button>
+    </form>
+  </dialog>
+
+  <!-- Native Confirmation Dialog: Database Storage Migration -->
+  <dialog id="confirm-db-migrate-dialog" class="confirm-dialog confirm-dialog-accent" aria-labelledby="confirm-db-migrate-title" closedby="closerequest">
+    <h1 id="confirm-db-migrate-title">Confirm database migration?</h1>
+    <p id="confirm-db-migrate-desc" class="confirm-dialog-desc"></p>
+    <form method="dialog" class="confirm-dialog-actions">
+      <button type="submit" value="cancel" class="btn-sm" autofocus>Cancel</button>
+      <button type="submit" value="confirm" id="btn-confirm-db-migrate" class="btn-sm btn-primary">Confirm Migration</button>
+    </form>
+  </dialog>
+
+  <!-- Toast Feedback Container -->
+  <div id="toast-container" class="toast-container" role="region" aria-label="Notifications" aria-live="polite"></div>
+
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/map.js?v=20261127e"></script>
+  <script src="/app.js?v=20261213a"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+services:
+  xarac:
+    image: ${XARAC_IMAGE:-xarac:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ${XARAC_CONTAINER_NAME:-xarac}
+    restart: unless-stopped
+    # Bridge networking preserves container network isolation by default and works
+    # on Linux, macOS, and Windows Docker Desktop. Connect to host rigctld/xara
+    # via host.docker.internal (default in .env.example) or your shack LAN IP.
+    # For single-host Linux shack deployments that require loopback 127.0.0.1
+    # access, you may optionally switch to `network_mode: host` (and remove ports).
+    ports:
+      - "${WEB_PORT:-8080}:${WEB_PORT:-8080}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      XARAC_DATA_DIR: /data
+      WEB_HOST: ${WEB_HOST:-0.0.0.0}
+      WEB_PORT: ${WEB_PORT:-8080}
+      HOME: /tmp
+    # Default container user is 10001:10001 (works out of the box with the named
+    # volume below). Override XARAC_DOCKER_USER=1000:1000 if bind-mounting a
+    # host data or certs directory owned by your local user.
+    user: ${XARAC_DOCKER_USER:-10001:10001}
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - xarac_data:/data
+      # Optional local HTTPS certificate directory (mount read-only and set
+      # XARAC_TLS_ENABLED=true, XARAC_TLS_CERTFILE=/certs/server.crt):
+      # - ./certs:/certs:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+volumes:
+  xarac_data:
